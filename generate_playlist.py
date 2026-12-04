@@ -4,74 +4,156 @@ import json
 import time
 import logging
 import requests
-import hashlib
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# ==========================================
+# ==================================================
 # PRO-KB ADVANCED IPTV PLAYLIST GENERATOR
-# ==========================================
+# ==================================================
 
 PROJECT_NAME = "PRO-KB"
 
 OUTPUT_DIR = "IPTVLINKS"
-OUTPUT_FILE = os.path.join(OUTPUT_DIR, "Pro-kb.m3u")
+OUTPUT_FILE = os.path.join(
+    OUTPUT_DIR,
+    "Pro-kb.m3u"
+)
 
 DEFAULT_LOGO = (
     "https://raw.githubusercontent.com/Mrbotrx/Mrbotrx/"
     "refs/heads/main/IPTV_LINKS_LOGO.jpg"
 )
 
-PERMANENT_CHANNEL = {
-    "name": "Main Tv",
-    "url": (
-        "https://github.com/Mrbotrx/Mrbotrx/raw/refs/"
-        "heads/main/IPTV_LINKS_VIDEO.mp4"
-    ),
-    "logo": DEFAULT_LOGO,
-}
+MAIN_TV_URL = (
+    "https://github.com/Mrbotrx/Mrbotrx/raw/refs/"
+    "heads/main/IPTV_LINKS_VIDEO.mp4"
+)
 
-TIMEOUT = 12
+TELEGRAM = "https://t.me/iptvlinksm3u8"
+
+FACEBOOK = "https://www.facebook.com/kallyan.biswas.29"
+
+CHANNEL_SUFFIX = " (◑KB◑)"
+
 MAX_WORKERS = 40
+TIMEOUT = 15
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 PRO-KB IPTV Generator"
 }
+
+session = requests.Session()
+session.headers.update(HEADERS)
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
 
-session = requests.Session()
-session.headers.update(HEADERS)
+
+# ==================================================
+# RELIGIOUS CHANNEL FILTER
+# ==================================================
+
+RELIGIOUS_KEYWORDS = [
+
+    "religious",
+    "religion",
+    "islamic",
+    "islam",
+    "muslim",
+    "quran",
+    "qur'an",
+    "koran",
+    "hadith",
+    "hajj",
+    "mecca",
+    "makkah",
+    "madina",
+    "medina",
+    "nasheed",
+    "azan",
+    "adhan",
+    "allah tv",
+    "islamic tv",
+    "peace tv",
+    "madani",
+    "makka",
+    "makkah tv",
+    "church",
+    "christian",
+    "gospel",
+    "bible",
+    "jesus",
+    "catholic",
+    "hindu devotional",
+    "devotional",
+    "bhajan",
+    "worship",
+    "temple tv"
+]
 
 
-# ==========================================
-# LOAD HIDDEN SOURCES
-# ==========================================
+# ==================================================
+# GEO BLOCK FILTER
+# ==================================================
+
+GEO_BLOCK_KEYWORDS = [
+
+    "geo blocked",
+    "geo-blocked",
+    "geoblocked",
+    "geo restricted",
+    "not available in your region",
+    "not available in your country",
+    "country restriction",
+    "regional restriction",
+    "territory restriction",
+    "access denied due to region",
+    "content unavailable in your location"
+]
+
+
+def is_religious(name, group):
+
+    text = (
+        str(name) + " " + str(group)
+    ).lower()
+
+    return any(
+        keyword in text
+        for keyword in RELIGIOUS_KEYWORDS
+    )
+
+
+# ==================================================
+# HIDDEN API SOURCES
+# ==================================================
 
 def load_sources():
 
     raw = os.getenv("PLAYLIST_SOURCES")
 
     if not raw:
-        raise RuntimeError("PLAYLIST_SOURCES secret missing")
+        raise RuntimeError(
+            "PLAYLIST_SOURCES Secret Missing"
+        )
 
     sources = json.loads(raw)
 
-    required = ["ben", "hin", "nep", "urd"]
+    for key in ["ben", "hin", "nep", "urd"]:
 
-    for key in required:
         if key not in sources:
-            raise RuntimeError(f"Missing source: {key}")
+            raise RuntimeError(
+                f"Missing source: {key}"
+            )
 
     return sources
 
 
-# ==========================================
+# ==================================================
 # DOWNLOAD PLAYLIST
-# ==========================================
+# ==================================================
 
 def download_playlist(url):
 
@@ -79,7 +161,7 @@ def download_playlist(url):
 
         response = session.get(
             url,
-            timeout=40
+            timeout=45
         )
 
         response.raise_for_status()
@@ -88,27 +170,25 @@ def download_playlist(url):
 
     except Exception as error:
 
-        logging.error("Source download failed: %s", error)
+        logging.error(
+            "Playlist download failed: %s",
+            error
+        )
 
         return ""
 
 
-# ==========================================
+# ==================================================
 # PARSE M3U
-# ==========================================
+# ==================================================
 
 def parse_playlist(content, language):
 
     channels = []
 
-    if not content:
-        return channels
-
-    lines = content.splitlines()
-
     current_info = None
 
-    for line in lines:
+    for line in content.splitlines():
 
         line = line.strip()
 
@@ -130,7 +210,7 @@ def parse_playlist(content, language):
                 continue
 
             name_match = re.search(
-                r',\s*(.*)$',
+                r",\s*(.*)$",
                 current_info
             )
 
@@ -162,27 +242,16 @@ def parse_playlist(content, language):
                 else language.upper()
             )
 
-            tvg_id_match = re.search(
-                r'tvg-id="([^"]*)"',
-                current_info
-            )
+            # Religious channel filtering
+            if is_religious(name, group):
 
-            tvg_id = (
-                tvg_id_match.group(1)
-                if tvg_id_match
-                else ""
-            )
+                logging.info(
+                    "Religious channel skipped: %s",
+                    name
+                )
 
-            tvg_name_match = re.search(
-                r'tvg-name="([^"]*)"',
-                current_info
-            )
-
-            tvg_name = (
-                tvg_name_match.group(1)
-                if tvg_name_match
-                else name
-            )
+                current_info = None
+                continue
 
             channels.append({
 
@@ -190,10 +259,7 @@ def parse_playlist(content, language):
                 "url": url,
                 "logo": logo,
                 "group": group,
-                "language": language,
-                "tvg_id": tvg_id,
-                "tvg_name": tvg_name,
-                "original_info": current_info
+                "language": language
 
             })
 
@@ -202,20 +268,18 @@ def parse_playlist(content, language):
     return channels
 
 
-# ==========================================
-# STREAM VALIDATION
-# ==========================================
+# ==================================================
+# STREAM CHECK
+# ==================================================
 
 def check_channel(channel):
-
-    url = channel["url"]
 
     try:
 
         start = time.time()
 
         response = session.get(
-            url,
+            channel["url"],
             headers={
                 "Range": "bytes=0-4095"
             },
@@ -232,19 +296,6 @@ def check_channel(channel):
             "Content-Type", ""
         ).lower()
 
-        valid_status = status in (200, 206)
-
-        valid_type = any(
-            item in content_type
-            for item in [
-                "mpegurl",
-                "video",
-                "octet-stream",
-                "mp2t",
-                "application"
-            ]
-        )
-
         chunk = next(
             response.iter_content(4096),
             b""
@@ -252,44 +303,85 @@ def check_channel(channel):
 
         response.close()
 
-        # Reject empty responses
+        # HTTP geo restrictions
+        if status in (403, 451):
+
+            logging.info(
+                "Restricted channel skipped: %s",
+                channel["name"]
+            )
+
+            return None
+
+        if status not in (200, 206):
+            return None
+
         if not chunk:
             return None
 
-        # Reject obvious HTML error pages
+        # HTML error detection
+        lower_chunk = chunk[:2000].lower()
+
         if (
-            b"<html" in chunk[:1000].lower()
-            or b"<!doctype html" in chunk[:1000].lower()
+            b"<html" in lower_chunk
+            or b"<!doctype html" in lower_chunk
         ):
             return None
 
-        # Reject failed HTTP responses
-        if not valid_status:
+        # Explicit geo-block messages
+        text = lower_chunk.decode(
+            "utf-8",
+            errors="ignore"
+        )
+
+        if any(
+            word in text
+            for word in GEO_BLOCK_KEYWORDS
+        ):
             return None
 
-        # Reject obvious non-stream responses
-        if not valid_type and not url.lower().endswith(
-            (".m3u8", ".m3u", ".ts", ".mp4", ".mpd")
+        valid_extensions = (
+            ".m3u8",
+            ".m3u",
+            ".ts",
+            ".mp4",
+            ".mpd"
+        )
+
+        if (
+            not any(
+                channel["url"].lower().split("?")[0].endswith(ext)
+                for ext in valid_extensions
+            )
+            and not any(
+                item in content_type
+                for item in [
+                    "mpegurl",
+                    "video",
+                    "octet-stream",
+                    "mp2t",
+                    "application"
+                ]
+            )
         ):
             return None
 
         channel["speed"] = elapsed
 
-        if elapsed <= 3:
-            channel["quality"] = "fast"
-
-        else:
-            channel["quality"] = "slow"
+        channel["quality"] = (
+            "fast" if elapsed <= 3 else "slow"
+        )
 
         return channel
 
     except Exception:
+
         return None
 
 
-# ==========================================
-# REMOVE DUPLICATES
-# ==========================================
+# ==================================================
+# DUPLICATE FILTER
+# ==================================================
 
 def remove_duplicates(channels):
 
@@ -298,10 +390,7 @@ def remove_duplicates(channels):
 
     for channel in channels:
 
-        url = channel["url"].strip()
-
-        # URL-based duplicate detection
-        key = url.lower()
+        key = channel["url"].strip().lower()
 
         if key in seen:
             continue
@@ -313,9 +402,9 @@ def remove_duplicates(channels):
     return result
 
 
-# ==========================================
-# CATEGORY DETECTION
-# ==========================================
+# ==================================================
+# AUTO CATEGORY
+# ==================================================
 
 def detect_category(name, old_group):
 
@@ -326,53 +415,90 @@ def detect_category(name, old_group):
     categories = {
 
         "Sports": [
-            "sport", "cricket", "football",
-            "tennis", "live sports", "t sports",
-            "gazi tv", "star sports",
-            "sony sports", "espn"
+            "sport",
+            "cricket",
+            "football",
+            "tennis",
+            "t sports",
+            "gazi tv",
+            "star sports",
+            "sony sports",
+            "espn"
         ],
 
         "News": [
-            "news", "bbc", "cnn",
-            "al jazeera", "republic",
-            "ndtv", "zee news"
+            "news",
+            "bbc",
+            "cnn",
+            "al jazeera",
+            "ndtv",
+            "zee news"
         ],
 
         "Movies": [
-            "movie", "cinema", "film",
-            "hbo", "star gold", "zee cinema"
+            "movie",
+            "cinema",
+            "film",
+            "hbo",
+            "star gold",
+            "zee cinema"
         ],
 
         "Music": [
-            "music", "mtv", "9xm",
-            "zoom", "songs"
+            "music",
+            "mtv",
+            "9xm",
+            "zoom"
         ],
 
         "Kids": [
-            "cartoon", "kids", "nick",
-            "disney", "pogo"
+            "cartoon",
+            "kids",
+            "nick",
+            "disney",
+            "pogo"
         ],
 
         "Entertainment": [
-            "entertainment", "jalsha",
-            "zee bangla", "colors",
-            "sony", "star plus"
+            "entertainment",
+            "jalsha",
+            "zee bangla",
+            "colors",
+            "sony",
+            "star plus"
         ]
 
     }
 
     for category, keywords in categories.items():
 
-        if any(word in text for word in keywords):
-
+        if any(
+            keyword in text
+            for keyword in keywords
+        ):
             return category
 
-    return old_group or "Other"
+    return "Other"
 
 
-# ==========================================
-# GENERATE CHANNEL IDs
-# ==========================================
+# ==================================================
+# CHANNEL NAME
+# ==================================================
+
+def format_name(name):
+
+    name = name.strip()
+
+    # Avoid duplicate suffix
+    if name.endswith(CHANNEL_SUFFIX):
+        return name
+
+    return name + CHANNEL_SUFFIX
+
+
+# ==================================================
+# CHANNEL ID
+# ==================================================
 
 def assign_ids(channels):
 
@@ -386,24 +512,82 @@ def assign_ids(channels):
     return channels
 
 
-# ==========================================
-# WRITE CHANNEL
-# ==========================================
+# ==================================================
+# HEADER DESIGN
+# ==================================================
+
+def create_header(total_channels):
+
+    header = [
+
+        "#EXTM3U",
+
+        "# ============================================",
+
+        "#              PRO-KB IPTV",
+
+        "#          ADVANCED LIVE TV PLAYLIST",
+
+        "# ============================================",
+
+        "# PROJECT: PRO-KB",
+
+        "# CREATOR: KALLYAN BISWAS",
+
+        "# BRAND: IPTV LINKS",
+
+        f"# TOTAL WORKING CHANNELS: {total_channels}",
+
+        "# CHANNEL TYPE: FAST & WORKING",
+
+        "# DUPLICATE POLICY: BANGLA SOURCE PRESERVED",
+
+        "# RELIGIOUS CHANNELS: FILTERED",
+
+        "# GEO-RESTRICTED HTTP RESPONSES: FILTERED",
+
+        f"# TELEGRAM: {TELEGRAM}",
+
+        f"# FACEBOOK: {FACEBOOK}",
+
+        "# ============================================",
+
+        ""
+
+    ]
+
+    return header
+
+
+# ==================================================
+# FORMAT M3U CHANNEL
+# ==================================================
 
 def format_channel(channel):
 
-    name = channel["name"]
-
-    logo = channel["logo"] or DEFAULT_LOGO
-
-    category = detect_category(
-        name,
-        channel.get("group", "")
+    name = format_name(
+        channel["name"]
     )
+
+    logo = (
+        channel["logo"]
+        or DEFAULT_LOGO
+    )
+
+    if channel["language"] == "ben":
+
+        category = "Bangla-VIP-KB"
+
+    else:
+
+        category = detect_category(
+            channel["name"],
+            channel["group"]
+        )
 
     channel_id = channel["id"]
 
-    info = (
+    return (
         f'#EXTINF:-1 '
         f'tvg-id="{channel_id}" '
         f'tvg-name="{name}" '
@@ -413,12 +597,10 @@ def format_channel(channel):
         f'{channel["url"]}'
     )
 
-    return info
 
-
-# ==========================================
+# ==================================================
 # MAIN GENERATOR
-# ==========================================
+# ==================================================
 
 def main():
 
@@ -427,20 +609,19 @@ def main():
         exist_ok=True
     )
 
+    logging.info(
+        "Starting PRO-KB Generator"
+    )
+
     sources = load_sources()
 
     all_channels = []
 
-    logging.info("PRO-KB Generator Started")
-
-    # ======================================
-    # DOWNLOAD ALL SOURCES
-    # ======================================
-
+    # Download sources
     for language, url in sources.items():
 
         logging.info(
-            "Downloading %s playlist",
+            "Importing %s",
             language
         )
 
@@ -452,55 +633,36 @@ def main():
         )
 
         logging.info(
-            "%s channels found: %s",
+            "%s imported: %s",
             language,
             len(channels)
         )
 
-        if language == "ben":
-
-            # Bengali rule:
-            # Keep every working channel,
-            # including duplicate channels.
-
-            for channel in channels:
-
-                channel["keep_duplicate"] = True
-
-            all_channels.extend(channels)
-
-        else:
-
-            for channel in channels:
-
-                channel["keep_duplicate"] = False
-
-            all_channels.extend(channels)
+        all_channels.extend(channels)
 
     logging.info(
-        "Total imported channels: %s",
+        "Total imported: %s",
         len(all_channels)
     )
 
-    # ======================================
-    # CHECK WORKING CHANNELS
-    # ======================================
-
-    logging.info("Checking working streams")
-
+    # Working stream validation
     working = []
+
+    logging.info(
+        "Checking channels..."
+    )
 
     with ThreadPoolExecutor(
         max_workers=MAX_WORKERS
     ) as executor:
 
-        futures = {
+        futures = [
             executor.submit(
                 check_channel,
                 channel
-            ): channel
+            )
             for channel in all_channels
-        }
+        ]
 
         for future in as_completed(futures):
 
@@ -514,122 +676,89 @@ def main():
             except Exception:
                 continue
 
-    logging.info(
-        "Working channels: %s",
-        len(working)
-    )
-
-    # ======================================
-    # KEEP BENGALI DUPLICATES
-    # ======================================
-
+    # Bengali and other sources separated
     bengali = [
-        channel
-        for channel in working
-        if channel["language"] == "ben"
+        c for c in working
+        if c["language"] == "ben"
     ]
 
-    other = [
-        channel
-        for channel in working
-        if channel["language"] != "ben"
+    others = [
+        c for c in working
+        if c["language"] != "ben"
     ]
 
-    # Other languages: remove URL duplicates
-    other = remove_duplicates(other)
-
-    # Remove URLs already present in Bengali
+    # Preserve Bengali duplicates
+    # Remove duplicate URLs from other languages
     bengali_urls = {
-        channel["url"].lower()
-        for channel in bengali
+        c["url"].lower()
+        for c in bengali
     }
 
-    other = [
-        channel
-        for channel in other
-        if channel["url"].lower() not in bengali_urls
+    others = remove_duplicates(others)
+
+    others = [
+        c for c in others
+        if c["url"].lower() not in bengali_urls
     ]
 
-    # ======================================
-    # SORT FAST FIRST
-    # ======================================
-
-    def sort_priority(channel):
-
-        speed = channel.get("speed", 999)
+    # Fast channels first
+    def sort_channels(channel):
 
         return (
             0 if channel["quality"] == "fast" else 1,
-            speed
+            channel["speed"]
         )
 
-    bengali.sort(key=sort_priority)
-
-    other.sort(key=sort_priority)
-
-    # Bengali first
-    final_channels = bengali + other
-
-    # ======================================
-    # PERMANENT CHANNEL
-    # ======================================
-
-    permanent = {
-
-        "name": "IPTV LINKS kb",
-        "url": PERMANENT_CHANNEL["url"],
-        "logo": DEFAULT_LOGO,
-        "group": "IPTV",
-        "language": "permanent",
-        "tvg_id": "MAIN-TV",
-        "tvg_name": "IPTV LINKS kb",
-        "id": "00"
-
-    }
-
-    # ======================================
-    # ASSIGN IDS
-    # ======================================
-
-    final_channels = assign_ids(
-        final_channels
+    bengali.sort(
+        key=sort_channels
     )
 
-    # ======================================
-    # BUILD PLAYLIST
-    # ======================================
+    others.sort(
+        key=sort_channels
+    )
 
-    output = [
-        "#EXTM3U",
-        "# PRO-KB ADVANCED IPTV PLAYLIST",
-        "# Created by KALLYAN BISWAS",
-        "# IPTV LINKS",
-        ""
-    ]
+    final_channels = (
+        bengali + others
+    )
 
-    # Permanent Main TV first
-    output.append(
+    # Assign sequential IDs
+    assign_ids(final_channels)
+
+    # Automatic count
+    total_channels = (
+        len(final_channels) + 1
+    )
+
+    # Create header
+    output = create_header(
+        total_channels
+    )
+
+    # Permanent channel
+    output.extend([
+
         '#EXTINF:-1 tvg-id="MAIN-TV" '
-        'tvg-name="IPTV LINKS kb" '
+        'tvg-name="IPTV LINKS kb (◑KB◑)" '
         f'tvg-logo="{DEFAULT_LOGO}" '
-        'group-title="IPTV",Main Tv'
-    )
+        'group-title="IPTV",'
+        'Main Tv (◑KB◑)',
 
-    output.append(
-        PERMANENT_CHANNEL["url"]
-    )
+        MAIN_TV_URL,
 
-    # All working channels
+        ""
+
+    ])
+
+    # Add all channels
     for channel in final_channels:
 
         output.append(
             format_channel(channel)
         )
 
-    # ======================================
-    # SAVE FILE
-    # ======================================
+        output.append("")
 
+    # Save playlist
     with open(
         OUTPUT_FILE,
         "w",
@@ -637,26 +766,31 @@ def main():
     ) as file:
 
         file.write(
-            "\n".join(output) + "\n"
+            "\n".join(output)
         )
 
-    logging.info("==============================")
-
-    logging.info("PROJECT: %s", PROJECT_NAME)
+    # Final report
+    logging.info(
+        "================================"
+    )
 
     logging.info(
-        "Bengali working channels: %s",
+        "PRO-KB GENERATION COMPLETED"
+    )
+
+    logging.info(
+        "Bangla Working: %s",
         len(bengali)
     )
 
     logging.info(
-        "Other working channels: %s",
-        len(other)
+        "Other Working: %s",
+        len(others)
     )
 
     logging.info(
-        "TOTAL WORKING: %s",
-        len(final_channels)
+        "TOTAL CHANNELS: %s",
+        total_channels
     )
 
     logging.info(
@@ -664,9 +798,9 @@ def main():
         OUTPUT_FILE
     )
 
-    logging.info("GENERATION COMPLETED")
-
-    logging.info("==============================")
+    logging.info(
+        "================================"
+    )
 
 
 if __name__ == "__main__":
