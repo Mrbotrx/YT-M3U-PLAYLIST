@@ -1,0 +1,13 @@
+{
+  "name": "kbc-iptv-automation",
+  "version": "2.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Kallyan Biswas IPTV Automation",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
